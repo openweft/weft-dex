@@ -48,8 +48,16 @@ jobs:
           bad="$(mktemp -d)"
           printf '{"thisOptionDoesNotExist": true}\n' > "$bad/renovate.json"
           cd "$bad"
-          if npx --yes --package renovate@44 renovate-config-validator --strict --no-global renovate.json; then
+          if npx --yes --package renovate@44 renovate-config-validator --strict --no-global renovate.json > out.log 2>&1; then
+            cat out.log
             echo "SELF-TEST FAILED: the validator accepted an unknown option."
+            exit 1
+          fi
+          cat out.log
+          # A rejection for another reason (network, a missing package) must
+          # not pass for this one: the output has to name the bad option.
+          if ! grep -q thisOptionDoesNotExist out.log; then
+            echo "SELF-TEST FAILED: the validator failed without naming the unknown option."
             exit 1
           fi
           echo "self-test ok: the validator rejects what it should"
@@ -72,3 +80,4 @@ jobs:
           provenance: false
           sbom: false
           cache-from: type=gha
+          cache-to: type=gha,mode=max

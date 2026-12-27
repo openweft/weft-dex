@@ -47,6 +47,15 @@ jobs:
             echo "::error::not a valid OCI tag: refusing to publish"
             exit 1
           fi
+          # The tag names the dex version it builds, and pull-request CI
+          # builds the Dockerfile's default DEX_VERSION. Refuse a tag that
+          # differs from that default, so the release builds exactly the
+          # version CI built: a bump is the ARG change first, then the tag.
+          want="$(grep -m1 '^ARG DEX_VERSION=' Dockerfile | cut -d= -f2)"
+          if [ -z "$want" ] || [ "$tag" != "$want" ]; then
+            echo "::error::tag ${tag} is not the Dockerfile's DEX_VERSION (${want:-none}): refusing to publish"
+            exit 1
+          fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
       - uses: docker/build-push-action@v6
         with:
