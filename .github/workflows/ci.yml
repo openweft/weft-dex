@@ -1,0 +1,74 @@
+# Pull-request checks.
+#
+# The publish workflow (release.yml) runs only on a `v*` tag or by hand, logs
+# in to ghcr.io and pushes. Nothing ran on a pull request, so a change arrived
+# with zero checks, and "nothing failed" is not "everything passed".
+#
+# This workflow never logs in, holds no secret and pushes nothing, so it is
+# safe on any pull request, a fork's included.
+#
+# The image is built for linux/amd64 only, with the Dockerfile's default
+# DEX_VERSION. The release build cross-compiles the other three platforms the
+# same way (Go cross-compilation, BUILDPLATFORM), so amd64 exercises the same
+# clone, patch and build steps; the release build stays the authority for the
+# full platform list.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  renovate:
+    name: renovate.json validates
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      # Same validator and pin as openweft/.github's own CI. A top-level
+      # `extends` is not resolved by the validator; openweft/.github checks
+      # that its preset exists.
+      - name: Renovate config validates
+        run: npx --yes --package renovate@44 renovate-config-validator --strict --no-global renovate.json
+
+      # Proves the step above can still fail.
+      - name: The validator still rejects a bad config
+        run: |
+          bad="$(mktemp -d)"
+          printf '{"thisOptionDoesNotExist": true}\n' > "$bad/renovate.json"
+          cd "$bad"
+          if npx --yes --package renovate@44 renovate-config-validator --strict --no-global renovate.json; then
+            echo "SELF-TEST FAILED: the validator accepted an unknown option."
+            exit 1
+          fi
+          echo "self-test ok: the validator rejects what it should"
+
+  image:
+    name: image builds (linux/amd64, not pushed)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          push: false
+          provenance: false
+          sbom: false
+          cache-from: type=gha
